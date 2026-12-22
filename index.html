@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PLASTIMAP: See it. Tag it. Track it. Clean it.</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{--bg:#07110d;--panel:#0f2019;--ink:#f2f7f3;--mute:#9db4a7;--lime:#c6ff3d;--line:#21392e}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+h1,h2,h3{line-height:1.08;letter-spacing:-.02em}
+h1{font-size:clamp(2.6rem,11vw,6rem)}
+h2{font-size:clamp(1.7rem,6vw,2.8rem);margin-bottom:16px}
+section,nav,footer{max-width:1100px;margin:auto;padding:48px 18px}
+nav{display:flex;justify-content:space-between;align-items:center;padding-block:14px}
+p{color:var(--mute);max-width:62ch}
+button,select,textarea,.file{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 16px;cursor:pointer}
+.go{background:var(--lime);color:#07110d;border-color:var(--lime);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
+#map{height:440px;border-radius:16px;margin-top:14px;z-index:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.box{background:var(--panel);border-radius:14px;padding:16px}
+.box b{display:block;font-size:2rem;color:var(--lime)}
+ol{padding-left:20px}li{margin:8px 0}
+dialog{width:min(520px,94vw);max-height:92vh;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:18px}
+dialog::backdrop{background:#000c}
+dialog img,.leaflet-popup-content img{width:100%;border-radius:8px;margin:8px 0}
+#mini{height:200px;border-radius:12px;margin-top:8px}
+textarea,#cat{width:100%;margin-top:10px}
+#intro{position:fixed;inset:0;z-index:2000;background:#000;display:none;place-items:center;text-align:center}
+#intro canvas{position:absolute;inset:0;width:100%;height:100%}
+#intro div{position:relative;padding:20px}
+#line{font-size:clamp(1.6rem,6.5vw,3.4rem);font-weight:800;max-width:18ch;margin:auto;text-shadow:0 2px 20px #000}
+#skip{position:absolute;right:16px;bottom:24px}
+#end{display:none;justify-content:center}
+</style>
+</head>
+<body>
+
+<div id="intro" role="dialog" aria-label="PLASTIMAP introduction">
+  <canvas id="sky"></canvas>
+  <div>
+    <p id="line" style="color:#fff" aria-live="polite"></p>
+    <div class="row" id="end">
+      <button class="go" data-end="report">Report plastic waste</button>
+      <button data-end="map">Explore live map</button>
+    </div>
+  </div>
+  <button id="skip">Skip intro</button>
+</div>
+
+<nav><strong>PLASTIMAP</strong><button class="go" data-report>Report waste</button></nav>
+
+<section>
+  <h1>See it. Tag it. Track it. Clean it.</h1>
+  <p style="margin-top:18px">A citizen-powered plastic pollution intelligence network. One photograph and one GPS location make one new point on the map.</p>
+  <div class="row">
+    <button class="go" data-report>Report plastic waste</button>
+    <button onclick="document.getElementById('live').scrollIntoView()">Explore live map</button>
+  </div>
+  <p style="margin-top:14px">Reports and photos are public: everyone who opens this site can see them.</p>
+</section>
+
+<section id="live">
+  <h2>Live pollution map</h2>
+  <div class="row">
+    <select id="fs" aria-label="Filter by status"><option value="">All statuses</option></select>
+    <select id="fc" aria-label="Filter by category"><option value="">All categories</option></select>
+    <select id="fr" aria-label="Filter by distance"><option value="0">Any distance</option><option value="100">Within 100 m</option><option value="500">Within 500 m</option><option value="1000">Within 1 km</option><option value="5000">Within 5 km</option></select>
+  </div>
+  <p id="net" role="status"></p>
+  <div id="map"></div>
+  <p id="legend" style="margin-top:10px"></p>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <ol>
+    <li>Photograph the plastic waste.</li>
+    <li>Allow location access so your device's current position is attached.</li>
+    <li>Check the pin and submit. It appears on the map.</li>
+    <li>A reviewer tracks it until it is marked cleaned.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Community impact</h2>
+  <div class="grid" id="stats"></div>
+  <h3 style="margin:28px 0 12px">Hotspots</h3>
+  <p>Places with two or more unresolved reports within 200 m.</p>
+  <div class="grid" id="hot" style="margin-top:12px"></div>
+</section>
+
+<section>
+  <h2>Recent reports</h2>
+  <div class="grid" id="recent" style="margin-top:14px"></div>
+</section>
+
+<section>
+  <h2>Make pollution impossible to ignore.</h2>
+  <button class="go" data-report>Report plastic waste</button>
+</section>
+<footer><p>PLASTIMAP prototype</p><button id="replay">Replay intro</button></footer>
+
+<dialog id="dlg">
+  <div class="row" style="justify-content:space-between;margin:0"><h3>Report plastic waste</h3><button id="close">Close</button></div>
+  <div class="row">
+    <button class="go" id="cam">Open camera</button>
+    <label class="file" id="native" hidden>Use phone camera<input type="file" accept="image/*" capture="environment" hidden></label>
+    <label class="file">Upload image<input type="file" accept="image/*" hidden></label>
+  </div>
+  <video id="video" playsinline muted autoplay hidden style="width:100%;border-radius:8px;margin-top:10px"></video>
+  <button class="go" id="shot" hidden style="width:100%">Take photo</button>
+  <img id="prev" alt="Your photo" hidden>
+  <button id="drop" hidden>Remove photo</button>
+  <p id="gps" role="status" style="margin-top:12px">Add a photo to detect your location.</p>
+  <button id="retry">Detect my location</button>
+  <div id="mini"></div>
+  <p>Tap the map or drag the pin to correct the location.</p>
+  <div class="row"><input id="ll" placeholder="Or type: latitude, longitude" aria-label="Latitude, longitude" style="flex:1;min-width:0;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)"><button id="setll">Set pin</button></div>
+  <select id="cat" aria-label="Waste category"></select>
+  <textarea id="desc" maxlength="300" placeholder="Description (optional)"></textarea>
+  <p id="err" role="alert" style="color:#ffb4a8"></p>
+  <button class="go" id="send" style="width:100%">Submit report</button>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const STAT=['Reported','Under review','Verified','Cleanup in progress','Cleaned'];
+const COL=['#ff4d4d','#ff9f2e','#ffe14d','#4da3ff','#4ade80'];
+const CATS=['Plastic bottles','Plastic bags','Food packaging','Plastic containers','Mixed plastic waste','Other plastic waste'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const DB='https://xvsxzhkaogbxbtrewahj.supabase.co/rest/v1/reports';
+const KEY='sb_publishable_BRcPfbA7BsASelGUOIIaIQ_-Pn8gbqZ'; // public key; database rules allow only read and add
+let reports=[];
+let me=null,photo='',pos=null,source='',mini,pin;
+
+CATS.forEach(c=>{$('cat').add(new Option(c,c));$('fc').add(new Option(c,c))});
+STAT.forEach((s,i)=>$('fs').add(new Option(s,i)));
+$('legend').innerHTML=STAT.map((s,i)=>`<span style="color:${COL[i]}">●</span> ${s}`).join(' &nbsp; ');
+
+const hasMap=!!window.L;
+const tiles=m=>L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(m);
+let map,layer;
+if(hasMap){map=L.map('map').setView([20.6,78.9],4);tiles(map);layer=L.layerGroup().addTo(map)}
+else $('map').textContent='Map could not load. Check your internet connection.';
+
+const dist=(a,b)=>{const r=Math.PI/180,x=(b.lng-a.lng)*r*Math.cos((a.lat+b.lat)*r/2),y=(b.lat-a.lat)*r;return Math.hypot(x,y)*6371000};
+const card=r=>`<strong>${esc(r.id)}</strong>${String(r.photo).startsWith('data:image/jpeg;base64,')?`<img src="${esc(r.photo)}" alt="Reported waste">`:'<br>'}${esc(r.cat)}<br>${STAT[r.status]}<br>${r.lat.toFixed(5)}, ${r.lng.toFixed(5)} (${esc(r.source)})<br>${new Date(r.time).toLocaleString()}<br>${esc(r.desc||'')}`;
+
+function render(){
+  const s=$('fs').value,c=$('fc').value,d=+$('fr').value;
+  if(hasMap){
+    layer.clearLayers();
+    reports.filter(r=>(s===''||r.status==s)&&(!c||r.cat===c)&&(!d||me&&dist(me,r)<=d))
+      .forEach(r=>L.circleMarker([r.lat,r.lng],{radius:10,color:'#07110d',weight:2,fillColor:COL[r.status],fillOpacity:1}).bindPopup(card(r),{maxWidth:220}).addTo(layer));
+  }
+  const n=f=>reports.filter(f).length;
+  $('stats').innerHTML=[['Total reports',reports.length],['Verified or further',n(r=>r.status>1)],['Unresolved',n(r=>r.status<4)],['Cleaned',n(r=>r.status==4)]].map(([k,v])=>`<div class="box"><b>${v}</b>${k}</div>`).join('');
+  const open=reports.filter(r=>r.status<4),used=new Set(),hs=[];
+  open.forEach(r=>{if(used.has(r.id))return;const g=open.filter(o=>!used.has(o.id)&&dist(r,o)<=200);if(g.length>1){g.forEach(o=>used.add(o.id));hs.push(g)}});
+  $('hot').innerHTML=hs.map(g=>`<div class="box"><b>${g.length}</b>reports near ${g[0].lat.toFixed(4)}, ${g[0].lng.toFixed(4)}</div>`).join('')||'<div class="box">No hotspots yet.</div>';
+  $('recent').innerHTML=reports.slice(-12).reverse().map(r=>`<div class="box">${card(r)}</div>`).join('')||'<div class="box">No reports yet. Submit the first one.</div>';
+}
+let seen='';
+async function load(){
+  try{
+    const res=await fetch(DB+'?select=*&order=time.desc&limit=500',{headers:{apikey:KEY},cache:'no-store'});
+    if(!res.ok)throw new Error(res.status);
+    const rows=await res.json();
+    $('net').textContent='';
+    const sig=rows.map(r=>r.id+':'+r.status).join();
+    if(sig===seen)return; // unchanged: keep any open popup
+    seen=sig;
+    reports=rows.reverse().map(r=>({...r,desc:r.descr}));
+    render();
+  }catch(e){$('net').textContent='Could not load shared reports. Check your internet connection.'}
+}
+['fs','fc'].forEach(i=>$(i).onchange=render);
+$('fr').onchange=()=>{
+  if(!+$('fr').value||me)return render();
+  navigator.geolocation?.getCurrentPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude};render();map?.setView(me,15)},()=>{alert('Location is needed for the distance filter.');$('fr').value='0';render()});
+};
+let req=0;
+function setPos(lat,lng,src,acc){
+  if(src!=='GPS')req++; // a manual pin beats a pending GPS reply
+  pos={lat,lng};source=src;
+  $('gps').textContent=`${src==='GPS'?'GPS detected':'Pin set manually'}: ${lat.toFixed(5)}, ${lng.toFixed(5)}${acc?` (accurate to about ${Math.round(acc)} m)`:''}`;
+  if(!mini)return;
+  if(!pin){pin=L.marker(pos,{draggable:true}).addTo(mini);pin.on('dragend',()=>{const p=pin.getLatLng().wrap();setPos(p.lat,p.lng,'manual')})}
+  pin.setLatLng(pos);mini.setView(pos,Math.max(mini.getZoom(),17));
+}
+function locate(precise=true){
+  const id=++req;
+  const say=m=>$('gps').textContent=m+' You can set the pin yourself below.';
+  if(!window.isSecureContext)return say('GPS needs an https:// address.');
+  if(!navigator.geolocation)return say('This browser has no GPS support.');
+  $('gps').textContent='Detecting location…';
+  navigator.geolocation.getCurrentPosition(
+    p=>{if(id===req)setPos(p.coords.latitude,p.coords.longitude,'GPS',p.coords.accuracy)},
+    e=>{if(id!==req)return;
+      if(e.code!==1&&precise)return locate(false);
+      say(e.code===1?'Location permission is blocked. Allow it in your browser settings, then tap Detect my location.':'GPS could not find you. Check that location is turned on.')},
+    {enableHighAccuracy:precise,timeout:15000,maximumAge:0});
+}
+function openReport(){
+  $('dlg').showModal();
+  if(hasMap&&!mini){mini=L.map('mini').setView([20.6,78.9],4);tiles(mini);mini.on('click',e=>setPos(e.latlng.lat,e.latlng.lng,'manual'))}
+  setTimeout(()=>mini?.invalidateSize(),100);
+}
+document.querySelectorAll('[data-report]').forEach(b=>b.onclick=openReport);
+$('close').onclick=()=>$('dlg').close();
+$('retry').onclick=()=>locate();
+$('setll').onclick=()=>{
+  const m=$('ll').value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if(!m||Math.abs(m[1])>90||Math.abs(m[2])>180)return $('err').textContent='Type it like 12.9716, 77.5946';
+  $('err').textContent='';setPos(+m[1],+m[2],'manual');
+};
+const clearPhoto=()=>{photo='';$('prev').hidden=$('drop').hidden=true};
+$('drop').onclick=clearPhoto;
+let stream=null;
+function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=$('shot').hidden=true}
+$('dlg').addEventListener('close',stopCam);
+function camFail(){stopCam();$('native').hidden=false;$('err').textContent='Live camera is unavailable or blocked. Use the phone camera or upload instead.'}
+$('cam').onclick=async()=>{
+  stopCam();$('err').textContent='';
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+    if(!$('dlg').open)return s.getTracks().forEach(t=>t.stop());
+    stopCam();stream=s;$('video').srcObject=s;$('video').hidden=$('shot').hidden=false;
+  }catch(e){camFail()}
+};
+function usePhoto(src,w,h){
+  const k=Math.min(1,800/Math.max(w,h)),c=document.createElement('canvas');
+  c.width=w*k;c.height=h*k;c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+  photo=c.toDataURL('image/jpeg',.7);
+  $('prev').src=photo;$('prev').hidden=$('drop').hidden=false;$('err').textContent='';
+  if(!pos||source==='GPS'){pos=null;locate()}
+}
+$('shot').onclick=()=>{const v=$('video');if(!v.videoWidth)return;usePhoto(v,v.videoWidth,v.videoHeight);stopCam()};
+document.querySelectorAll('input[type=file]').forEach(i=>i.onchange=()=>{
+  const f=i.files[0];i.value='';
+  if(!f)return;
+  if(!f.type.startsWith('image/')||f.size>25e6)return $('err').textContent='Choose an image under 25 MB.';
+  stopCam();
+  const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{usePhoto(img,img.width,img.height);URL.revokeObjectURL(url)};
+  img.onerror=()=>$('err').textContent='That image could not be read. Try a JPG or PNG.';
+  img.src=url;
+});
+$('send').onclick=async()=>{
+  if(!photo||!pos)return $('err').textContent='Add a photo and a location first.';
+  const r={id:'PM-'+Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,5).toUpperCase(),...pos,source,photo,cat:$('cat').value,desc:$('desc').value,time:Date.now(),status:0};
+  const {desc,...row}=r;
+  $('send').disabled=true;$('send').textContent='Submitting…';$('err').textContent='';
+  try{
+    const res=await fetch(DB,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({...row,descr:desc})});
+    if(!res.ok)throw new Error(res.status);
+  }catch(e){return $('err').textContent=`Report not sent (${e.message}). Please try again.`}
+  finally{$('send').disabled=false;$('send').textContent='Submit report'}
+  reports.push(r);
+  clearPhoto();stopCam();req++;pos=null;$('ll').value='';$('desc').value='';
+  pin?.remove();pin=null;$('gps').textContent='Add a photo to detect your location.';
+  $('dlg').close();['fs','fc'].forEach(i=>$(i).value='');$('fr').value='0';render();
+  $('live').scrollIntoView();map?.setView([r.lat,r.lng],17);
+  if(map)L.popup().setLatLng([r.lat,r.lng]).setContent('Report added<br>'+esc(r.id)).openOn(map);
+};
+
+// Intro: rotating dot globe that turns into a network of pins
+const LINES=['We mapped every continent.','We mapped our roads. Our cities. Our world.','But we never built a network to map the plastic around us.','Every unreported location is a blind spot.','Photograph it. GPS tags it. It appears on the map.','What if every citizen could help map plastic pollution?','PLASTIMAP. See it. Tag it. Track it. Clean it.'];
+const cv=$('sky'),g=cv.getContext('2d');
+const dots=Array.from({length:700},(_,i)=>{const y=1-2*(i+.5)/700,r=Math.sqrt(1-y*y),a=i*2.39996;return[Math.cos(a)*r,y,Math.sin(a)*r]});
+let start=0,raf,step=-1,calm=false;
+function frame(t){
+  start||=t;const s=(t-start)/1000,i=Math.min(6,Math.floor(s/2.6));
+  const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight,R=Math.min(W,H)*(.25+(calm?16:Math.min(s,16))*.025);
+  dots.forEach(([x,y,z],n)=>{
+    const a=calm?0:s*.25,c=Math.cos(a),q=Math.sin(a),X=x*c+z*q,Z=z*c-x*q;
+    if(Z<0)return;
+    const marked=i>=3&&n%9===0&&n/700<(s-7.8)/6;
+    g.fillStyle=marked?'#c6ff3d':`rgba(80,${i==2?110:190},${i==2?110:170},${.2+Z*.6})`;
+    g.beginPath();g.arc(W/2+X*R,H/2+y*R,marked?4:1.6,0,7);g.fill();
+  });
+  if(i!==step){step=i;$('line').textContent=LINES[i];$('line').animate([{opacity:0,transform:calm?'none':'translateY(12px)'},{opacity:1,transform:'none'}],700);if(i==6)finish()}
+  raf=requestAnimationFrame(frame);
+}
+function finish(){$('end').style.display='flex';$('skip').textContent='Enter site'}
+function play(){
+  $('intro').style.display='grid';document.body.style.overflow='hidden';
+  cancelAnimationFrame(raf);start=0;step=-1;$('end').style.display='none';$('skip').textContent='Skip intro';
+  // Reduced motion: the story still plays, but the globe holds still
+  calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  raf=requestAnimationFrame(frame);
+}
+function leave(){cancelAnimationFrame(raf);$('intro').style.display='none';document.body.style.overflow='';map?.invalidateSize()}
+$('skip').onclick=leave;
+$('replay').onclick=play;
+document.querySelectorAll('[data-end]').forEach(b=>b.onclick=()=>{leave();b.dataset.end==='report'?openReport():$('live').scrollIntoView()});
+render();
+load();
+setInterval(()=>{if(!document.hidden)load()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+play();
+// Back/forward can restore the page from memory without rerunning the script
+addEventListener('pageshow',e=>{if(e.persisted){$('dlg').close();play()}});
+</script>
+</body>
+</html>
